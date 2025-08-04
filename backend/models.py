@@ -26,8 +26,8 @@ class UserCreate(BaseModel):
     email: EmailStr
     senha: str = Field(..., min_length=6)
     tipo: UserType
-    telefone: str = Field(..., regex=r'^\(\d{2}\)\s\d{5}-\d{4}$')
-    cpf: str = Field(..., regex=r'^\d{3}\.\d{3}\.\d{3}-\d{2}$')
+    telefone: str = Field(..., pattern=r'^\(\d{2}\)\s\d{5}-\d{4}$')
+    cpf: str = Field(..., pattern=r'^\d{3}\.\d{3}\.\d{3}-\d{2}$')
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -35,8 +35,8 @@ class UserLogin(BaseModel):
 
 class UserUpdate(BaseModel):
     nome: Optional[str] = Field(None, min_length=2, max_length=100)
-    telefone: Optional[str] = Field(None, regex=r'^\(\d{2}\)\s\d{5}-\d{4}$')
-    cpf: Optional[str] = Field(None, regex=r'^\d{3}\.\d{3}\.\d{3}-\d{2}$')
+    telefone: Optional[str] = Field(None, pattern=r'^\(\d{2}\)\s\d{5}-\d{4}$')
+    cpf: Optional[str] = Field(None, pattern=r'^\d{3}\.\d{3}\.\d{3}-\d{2}$')
 
 class User(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -95,6 +95,13 @@ class ItemCreate(BaseModel):
     valor_diaria: float = Field(..., gt=0)
     caracteristicas: List[str] = Field(default=[])
     endereco: Optional[str] = None
+    fotos: List[str] = Field(default=[], max_items=5, description="Até 5 imagens base64")
+
+    @validator('fotos')
+    def max_5_fotos(cls, v):
+        if len(v) > 5:
+            raise ValueError('Máximo de 5 imagens permitidas')
+        return v
 
 class ItemUpdate(BaseModel):
     nome: Optional[str] = Field(None, min_length=2, max_length=100)
@@ -104,6 +111,13 @@ class ItemUpdate(BaseModel):
     caracteristicas: Optional[List[str]] = None
     endereco: Optional[str] = None
     status: Optional[ItemStatus] = None
+    fotos: Optional[List[str]] = Field(default=None, max_items=5, description="Até 5 imagens base64")
+
+    @validator('fotos')
+    def max_5_fotos(cls, v):
+        if v and len(v) > 5:
+            raise ValueError('Máximo de 5 imagens permitidas')
+        return v
 
 class Item(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))

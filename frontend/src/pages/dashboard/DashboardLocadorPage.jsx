@@ -8,16 +8,11 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
-import { 
-  getCurrentUser,
-  mockItems,
-  mockCategories,
-  mockContratos,
-  getItemsByUser,
-  getContractsByUser,
-  getUserById,
-  getItemById
-} from '../../data/mockData';
+// import { getCurrentUser } from '../../data/mockData';
+import { getItems, createItem, updateItem } from '../../services/itemApi';
+import { getCurrentUser } from '../../data/mockData';
+import { useCategories } from './useCategories';
+import { useContracts } from './useContracts';
 import { 
   Package,
   Plus,
@@ -34,6 +29,9 @@ import {
 import { useToast } from '../../hooks/use-toast';
 
 const DashboardLocadorPage = () => {
+  const [showEditItemModal, setShowEditItemModal] = useState(false);
+  const [editItem, setEditItem] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [showAddItemModal, setShowAddItemModal] = useState(false);
   const [newItem, setNewItem] = useState({
@@ -42,14 +40,36 @@ const DashboardLocadorPage = () => {
     descricao: '',
     valorDiaria: '',
     caracteristicas: '',
-    endereco: ''
+    endereco: '',
+    imagens: []
   });
   
   const currentUser = getCurrentUser();
   const { toast } = useToast();
-  
-  const userItems = getItemsByUser(currentUser?.id || '');
-  const userContracts = getContractsByUser(currentUser?.id || '', 'locador');
+  const [userItems, setUserItems] = useState([]);
+  const [loadingItems, setLoadingItems] = useState(true);
+  const { categories, loading: loadingCategories, error: errorCategories } = useCategories();
+
+  // Carrega itens do backend ao montar
+  React.useEffect(() => {
+    async function fetchItems() {
+      setLoadingItems(true);
+      try {
+        const token = localStorage.getItem('token');
+        const items = await getItems(token);
+        setUserItems(items.filter(i => i.usuario_id === currentUser.id));
+      } catch (e) {
+        toast({ title: 'Erro ao carregar itens', description: e.message, variant: 'destructive' });
+      } finally {
+        setLoadingItems(false);
+      }
+    }
+    fetchItems();
+  }, [toast]);
+
+  const { contracts, loading: loadingContracts, error: errorContracts } = useContracts();
+  // Filtra contratos do locador logado
+  const userContracts = contracts.filter(c => c.locador_id === null); // Remove a referência a currentUser.id
 
   const stats = [
     {
@@ -78,58 +98,58 @@ const DashboardLocadorPage = () => {
     }
   ];
 
+  // contractsWithDetails: inclui nome do item e do locatário
   const contractsWithDetails = userContracts.map(contrato => {
-    const item = getItemById(contrato.itemId);
-    const locatario = getUserById(contrato.locatarioId);
-    return { ...contrato, item, locatario };
+    const item = userItems.find(i => i.id === contrato.item_id);
+    // Para nome do locatário, seria ideal um hook de usuários, mas pode ser exibido apenas o id por enquanto
+    return { ...contrato, item, locatarioNome: contrato.locatario_id };
   });
 
-  const handleAddItem = (e) => {
+  const handleAddItem = async (e) => {
     e.preventDefault();
-    
+    const padraoSVG = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHZpZXdCb3g9IjAgMCA4MCA4MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iODAiIGhlaWdodD0iODAiIHJ4PSIxNSIgZmlsbD0iI0ZGRkYiIHN0cm9rZT0iI0NDQyIgc3Ryb2tlLXdpZHRoPSIyIi8+PHBhdGggZD0iTTI1IDQ1QzI1IDM3LjI3MzEgMzEuMjczMSAzMSAyNSA0NUMxOC43MjY5IDMxIDI1IDM3LjI3MzEgMjUgNDVaIiBmaWxsPSIjQ0NDIi8+PGNpcmNsZSBjeD0iNDAiIGN5PSIzMiIgcj0iNyIgZmlsbD0iI0NDQyIvPjwvc3ZnPg==';
+    const fotos = newItem.imagens.length > 0 ? newItem.imagens : [padraoSVG];
     const item = {
-      id: Date.now().toString(),
       nome: newItem.nome,
       categoria: newItem.categoria,
       descricao: newItem.descricao,
-      valorDiaria: parseFloat(newItem.valorDiaria),
-      status: 'disponivel',
-      usuarioId: currentUser.id,
-      fotos: ['https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800&h=600&fit=crop'], // Mock photo
+      valor_diaria: parseFloat(newItem.valorDiaria),
+      fotos,
       caracteristicas: newItem.caracteristicas.split(',').map(c => c.trim()),
       endereco: newItem.endereco,
-      createdAt: new Date().toISOString().split('T')[0]
     };
-
-    mockItems.push(item);
-    
-    toast({
-      title: "Item cadastrado com sucesso!",
-      description: "Seu item já está disponível para aluguel."
-    });
-
-    setNewItem({
-      nome: '',
-      categoria: '',
-      descricao: '',
-      valorDiaria: '',
-      caracteristicas: '',
-      endereco: ''
-    });
-    setShowAddItemModal(false);
-  };
-
-  const handleContractAction = (contractId, action) => {
-    const contract = mockContratos.find(c => c.id === contractId);
-    if (contract) {
-      contract.status = action === 'approve' ? 'ativo' : 'cancelado';
-      
-      toast({
-        title: action === 'approve' ? "Contrato aprovado!" : "Contrato cancelado",
-        description: action === 'approve' ? "O locatário foi notificado." : "O locatário foi informado sobre o cancelamento."
-      });
+    try {
+      const token = localStorage.getItem('token');
+      await createItem(item, token);
+      toast({ title: 'Item cadastrado com sucesso!', description: 'Seu item já está disponível para aluguel.' });
+      setShowAddItemModal(false);
+      setNewItem({ nome: '', categoria: '', descricao: '', valorDiaria: '', caracteristicas: '', endereco: '', imagens: [] });
+      // Recarrega itens
+      const items = await getItems(token);
+      setUserItems(items);
+    } catch (e) {
+      toast({ title: 'Erro ao cadastrar item', description: e.message, variant: 'destructive' });
     }
   };
+
+  const handleContractAction = async (contractId, action) => {
+    try {
+      const token = localStorage.getItem('token');
+      const status = action === 'approve' ? 'ativo' : 'cancelado';
+      await import('../../services/contractApi').then(({ updateContract }) =>
+        updateContract(contractId, { status }, token)
+      );
+      toast({
+        title: status === 'ativo' ? 'Contrato aprovado!' : 'Contrato cancelado',
+        description: status === 'ativo' ? 'O locatário foi notificado.' : 'O locatário foi informado sobre o cancelamento.'
+      });
+      // Recarrega contratos
+      if (typeof window !== 'undefined') window.location.reload();
+    } catch (e) {
+      toast({ title: 'Erro ao atualizar contrato', description: e.message, variant: 'destructive' });
+    }
+  };
+
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -168,7 +188,7 @@ const DashboardLocadorPage = () => {
             Painel do Locador
           </h1>
           <p className="text-gray-600 mt-2">
-            Bem-vindo, {currentUser?.nome}. Gerencie seus itens e aluguéis.
+            Bem-vindo. Gerencie seus itens e aluguéis.
           </p>
         </div>
 
@@ -271,7 +291,7 @@ const DashboardLocadorPage = () => {
               <CardContent>
                 <div className="space-y-4">
                   {userItems.map((item) => {
-                    const category = mockCategories.find(c => c.id === item.categoria);
+                    const category = categories.find(c => c.id === item.categoria);
                     return (
                       <div key={item.id} className="flex items-center justify-between p-4 border rounded-lg">
                         <div className="flex items-center space-x-4">
@@ -301,9 +321,12 @@ const DashboardLocadorPage = () => {
                                 <Eye className="h-4 w-4" />
                               </Button>
                             </Link>
-                            <Button variant="ghost" size="sm">
-                              <Edit className="h-4 w-4" />
-                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => {
+                                 setEditItem(item);
+                                 setShowEditItemModal(true);
+                               }}>
+                                 <Edit className="h-4 w-4" />
+                               </Button>
                           </div>
                         </div>
                       </div>
@@ -337,28 +360,29 @@ const DashboardLocadorPage = () => {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {contractsWithDetails.map((contrato) => (
-                    <div key={contrato.id} className="p-4 border rounded-lg">
+                  {loadingContracts && <div className="text-gray-500">Carregando contratos...</div>}
+                  {errorContracts && <div className="text-red-500">Erro ao carregar contratos: {errorContracts}</div>}
+                  {!loadingContracts && !errorContracts && contractsWithDetails.map((contrato) => (
+                    <div key={contrato.id} className="p-4 border rounded-lg mb-3">
                       <div className="flex items-start justify-between mb-3">
                         <div className="flex-1">
                           <h4 className="font-medium text-gray-900">
                             {contrato.item?.nome}
                           </h4>
                           <p className="text-sm text-gray-600">
-                            Solicitado por: {contrato.locatario?.nome}
+                            Solicitado por: {contrato.locatarioNome}
                           </p>
                           <p className="text-sm text-gray-600">
-                            Período: {contrato.dataInicio} até {contrato.dataFim}
+                            Período: {contrato.data_inicio} até {contrato.data_fim}
                           </p>
                           <p className="text-sm font-medium text-green-600">
-                            Valor Total: R$ {contrato.valorTotal}
+                            Valor Total: R$ {contrato.valor_total}
                           </p>
                         </div>
                         <Badge className={getStatusColor(contrato.status)}>
                           {contrato.status}
                         </Badge>
                       </div>
-                      
                       {contrato.observacoes && (
                         <div className="mb-3">
                           <p className="text-sm text-gray-600">
@@ -366,7 +390,6 @@ const DashboardLocadorPage = () => {
                           </p>
                         </div>
                       )}
-                      
                       {contrato.status === 'pendente' && (
                         <div className="flex space-x-2">
                           <Button 
@@ -425,12 +448,15 @@ const DashboardLocadorPage = () => {
                       <Select 
                         value={newItem.categoria} 
                         onValueChange={(value) => setNewItem({...newItem, categoria: value})}
+                        disabled={loadingCategories || !!errorCategories}
                       >
                         <SelectTrigger>
-                          <SelectValue placeholder="Selecione uma categoria" />
+                          <SelectValue placeholder={loadingCategories ? "Carregando..." : errorCategories ? "Erro ao carregar" : "Selecione uma categoria"} />
                         </SelectTrigger>
                         <SelectContent>
-                          {mockCategories.map(category => (
+                          {loadingCategories && <div className="p-2 text-sm text-gray-500">Carregando...</div>}
+                          {errorCategories && <div className="p-2 text-sm text-red-500">Erro ao carregar categorias</div>}
+                          {!loadingCategories && !errorCategories && categories.map(category => (
                             <SelectItem key={category.id} value={category.id}>
                               {category.nome}
                             </SelectItem>
@@ -500,6 +526,112 @@ const DashboardLocadorPage = () => {
           </div>
         )}
       </div>
+      {/* Modal de edição de item */}
+      {showEditItemModal && editItem && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <Card className="w-full max-w-2xl m-4">
+            {/* Salvar edição */}
+            <form className="space-y-4" onSubmit={async (e) => {
+              e.preventDefault();
+              setSavingEdit(true);
+              try {
+                const token = localStorage.getItem('token');
+                const body = {
+                  nome: editItem.nome,
+                  categoria: editItem.categoria,
+                  descricao: editItem.descricao,
+                  valor_diaria: parseFloat(editItem.valorDiaria),
+                  fotos: editItem.fotos,
+                  caracteristicas: editItem.caracteristicas,
+                  endereco: editItem.endereco,
+                  status: editItem.status,
+                };
+                await updateItem(editItem.id, body, token);
+                toast({ title: 'Item atualizado!', description: 'Alterações salvas.' });
+                setShowEditItemModal(false);
+              } catch (e) {
+                toast({ title: 'Erro ao atualizar item', description: e.message, variant: 'destructive' });
+              } finally {
+                setSavingEdit(false);
+              }
+            }}>
+              <CardHeader>
+                <CardTitle>Editar Item</CardTitle>
+              </CardHeader>
+              <CardContent>
+  <>
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <Label htmlFor="edit-nome">Nome do Item</Label>
+        <Input id="edit-nome" value={editItem.nome} onChange={e => setEditItem({...editItem, nome: e.target.value})} required />
+      </div>
+      <div>
+        <Label htmlFor="edit-categoria">Categoria</Label>
+        <Select value={editItem.categoria} onValueChange={value => setEditItem({...editItem, categoria: value})} disabled={loadingCategories || !!errorCategories}>
+          <SelectTrigger>
+            <SelectValue placeholder={loadingCategories ? "Carregando..." : errorCategories ? "Erro ao carregar" : "Selecione uma categoria"} />
+          </SelectTrigger>
+          <SelectContent>
+            {loadingCategories && <div className="p-2 text-sm text-gray-500">Carregando...</div>}
+            {errorCategories && <div className="p-2 text-sm text-red-500">Erro ao carregar categorias</div>}
+            {!loadingCategories && !errorCategories && categories.map(category => (
+              <SelectItem key={category.id} value={category.id}>{category.nome}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+    <div>
+      <Label htmlFor="edit-descricao">Descrição</Label>
+      <Textarea id="edit-descricao" value={editItem.descricao} onChange={e => setEditItem({...editItem, descricao: e.target.value})} required />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <Label htmlFor="edit-valorDiaria">Valor por Dia (R$)</Label>
+        <Input id="edit-valorDiaria" type="number" step="0.01" value={editItem.valorDiaria} onChange={e => setEditItem({...editItem, valorDiaria: e.target.value})} required />
+      </div>
+      <div>
+        <Label htmlFor="edit-endereco">Localização</Label>
+        <Input id="edit-endereco" value={editItem.endereco} onChange={e => setEditItem({...editItem, endereco: e.target.value})} />
+      </div>
+    </div>
+    <div>
+      <Label htmlFor="edit-caracteristicas">Características (separadas por vírgula)</Label>
+      <Input id="edit-caracteristicas" value={editItem.caracteristicas} onChange={e => setEditItem({...editItem, caracteristicas: e.target.value})} placeholder="Ex: Novo, Garantia, Entrega inclusa" />
+    </div>
+    <div>
+      <Label htmlFor="edit-imagens">Fotos do Produto (até 5)</Label>
+      <Input id="edit-imagens" type="file" accept="image/*" multiple onChange={async (e) => {
+        const files = Array.from(e.target.files).slice(0,5);
+        const readers = files.map(file => {
+          return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result);
+            reader.readAsDataURL(file);
+          });
+        });
+        const imagens = await Promise.all(readers);
+        setEditItem(prev => ({ ...prev, fotos: imagens.length > 0 ? imagens : prev.fotos }));
+      }} />
+      <div className="flex flex-wrap gap-2 mt-2">
+        {editItem.fotos && editItem.fotos.map((img, idx) => (
+          <img key={idx} src={img} alt={`Preview ${idx+1}`} className="w-16 h-16 object-cover rounded" />
+        ))}
+        {editItem.fotos && editItem.fotos.length >= 5 && (
+          <span className="text-xs text-red-500">Limite de 5 imagens atingido</span>
+        )}
+      </div>
+    </div>
+    <div className="flex justify-end space-x-2">
+      <Button type="button" variant="outline" onClick={() => { setShowEditItemModal(false); setEditItem(null); }}>Cancelar</Button>
+      <Button type="submit">Salvar Alterações</Button>
+    </div>
+  </>
+</CardContent>
+            </form>
+          </Card>
+        </div>
+      )}
     </div>
   );
 };

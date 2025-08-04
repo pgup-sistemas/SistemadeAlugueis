@@ -15,6 +15,7 @@ import DashboardAdminPage from "./pages/dashboard/DashboardAdminPage";
 import DashboardLocadorPage from "./pages/dashboard/DashboardLocadorPage";
 import DashboardLocatarioPage from "./pages/dashboard/DashboardLocatarioPage";
 import ProfilePage from "./pages/ProfilePage";
+import SettingsPage from "./pages/SettingsPage";
 
 // Protected Route Component
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -52,6 +53,11 @@ function App() {
               <Route path="/profile" element={
                 <ProtectedRoute>
                   <ProfilePage />
+                </ProtectedRoute>
+              } />
+              <Route path="/settings" element={
+                <ProtectedRoute>
+                  <SettingsPage />
                 </ProtectedRoute>
               } />
             </Routes>

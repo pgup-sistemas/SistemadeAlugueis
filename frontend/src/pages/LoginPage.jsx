@@ -5,7 +5,8 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Alert, AlertDescription } from '../components/ui/alert';
-import { mockUsers, setCurrentUser } from '../data/mockData';
+// import { mockUsers, setCurrentUser } from '../data/mockData';
+import { loginUser } from '../services/authApi';
 import { Eye, EyeOff, Mail, Lock, LogIn } from 'lucide-react';
 import { useToast } from '../hooks/use-toast';
 
@@ -35,29 +36,26 @@ const LoginPage = () => {
     setError('');
 
     try {
-      // Simulate API call delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      const user = mockUsers.find(
-        u => u.email === formData.email && u.senha === formData.senha
-      );
-
-      if (user) {
-        setCurrentUser(user);
-        toast({
-          title: "Login realizado com sucesso!",
-          description: `Bem-vindo(a), ${user.nome}!`
-        });
-        navigate(`/dashboard/${user.tipo}`);
-      } else {
-        setError('Email ou senha incorretos');
-      }
+      const data = await loginUser(formData.email, formData.senha);
+      // Salva token e usuário no localStorage
+      localStorage.setItem('token', data.access_token);
+      localStorage.setItem('user', JSON.stringify(data.user));
+      toast({
+        title: "Login realizado com sucesso!",
+        description: `Bem-vindo(a), ${data.user.nome}!`
+      });
+      navigate(`/dashboard/${data.user.tipo}`);
     } catch (error) {
-      setError('Erro ao realizar login. Tente novamente.');
+      if (error?.response?.data?.detail) {
+        setError(error.response.data.detail);
+      } else {
+        setError('Erro ao realizar login. Tente novamente.');
+      }
     } finally {
       setLoading(false);
     }
   };
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-50 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">

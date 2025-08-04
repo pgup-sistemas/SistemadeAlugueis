@@ -168,8 +168,12 @@ export const setCurrentUser = (user) => {
 };
 
 export const getCurrentUser = () => {
-  if (currentUser) return currentUser;
-  
+  // Primeiro tenta pegar do backend real
+  const user = localStorage.getItem('user');
+  if (user) return JSON.parse(user);
+
+  // Fallback para mock antigo (currentUser)
+  if (typeof currentUser !== 'undefined' && currentUser) return currentUser;
   const stored = localStorage.getItem('currentUser');
   if (stored) {
     currentUser = JSON.parse(stored);
